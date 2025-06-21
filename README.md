@@ -39,8 +39,8 @@ This POC implements a **secure data pipeline** that acts as a verification gatew
 
 ```bash
 # Clone the repository
-git clone <repository-url>
-cd tg-veri
+git clone https://github.com/cyri113/telegram-audit-gateway.git
+cd telegram-audit-gateway
 
 # Install dependencies
 npm install

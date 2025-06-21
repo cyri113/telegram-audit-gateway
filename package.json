@@ -1,5 +1,5 @@
 {
-  "name": "tg-veri",
+  "name": "telegram-audit-gateway",
   "version": "1.0.0",
   "description": "Telegram message polling POC with TLS certificate pinning, digital signatures, and audit-only pipeline architecture",
   "main": "dist/index.js",
