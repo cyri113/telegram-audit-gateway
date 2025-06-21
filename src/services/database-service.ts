@@ -1,6 +1,7 @@
 import sqlite3 from 'sqlite3';
 import { Database } from 'sqlite3';
 import { PollRequest, PollResponse, PollingCycleProof, PollingSession } from '../types';
+import { SignedProof, SignatureInfo } from './signature-service';
 
 export class DatabaseService {
   private db: Database;
@@ -53,6 +54,21 @@ export class DatabaseService {
           total_polls INTEGER,
           total_messages_received INTEGER,
           bot_token_hash TEXT
+        )
+      `);
+
+      // Signed proofs table
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS signed_proofs (
+          request_id TEXT PRIMARY KEY,
+          proof_data TEXT,
+          signature TEXT,
+          public_key TEXT,
+          algorithm TEXT,
+          signature_timestamp INTEGER,
+          key_id TEXT,
+          version TEXT,
+          FOREIGN KEY(request_id) REFERENCES polling_requests(request_id)
         )
       `);
     });
@@ -140,6 +156,76 @@ export class DatabaseService {
   }
 
   /**
+   * Store a signed proof
+   */
+  storeSignedProof(signedProof: SignedProof): void {
+    this.db.run(
+      'INSERT OR REPLACE INTO signed_proofs (request_id, proof_data, signature, public_key, algorithm, signature_timestamp, key_id, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        signedProof.proof.requestId,
+        JSON.stringify(signedProof.proof),
+        signedProof.signature.signature,
+        signedProof.signature.publicKey,
+        signedProof.signature.algorithm,
+        signedProof.signature.timestamp,
+        signedProof.signature.keyId,
+        signedProof.version
+      ],
+      (err: Error | null) => {
+        if (err) {
+          console.error('❌ Error storing signed proof:', err);
+        } else {
+          console.log(`💾 Signed proof stored for request: ${signedProof.proof.requestId}`);
+        }
+      }
+    );
+  }
+
+  /**
+   * Get a signed proof by request ID
+   */
+  async getSignedProof(requestId: string): Promise<SignedProof | null> {
+    return new Promise((resolve, reject) => {
+      this.db.get(
+        'SELECT * FROM signed_proofs WHERE request_id = ?',
+        [requestId],
+        (err: Error | null, row: any) => {
+          if (err) {
+            reject(err);
+            return;
+          }
+
+          if (!row) {
+            resolve(null);
+            return;
+          }
+
+          try {
+            const proof: PollingCycleProof = JSON.parse(row.proof_data);
+            const signatureInfo: SignatureInfo = {
+              signature: row.signature,
+              publicKey: row.public_key,
+              algorithm: row.algorithm,
+              timestamp: row.signature_timestamp,
+              keyId: row.key_id
+            };
+
+            const signedProof: SignedProof = {
+              proof,
+              signature: signatureInfo,
+              version: row.version
+            };
+
+            resolve(signedProof);
+          } catch (parseError) {
+            reject(new Error(`Failed to parse signed proof: ${parseError}`));
+          }
+        }
+      );
+    });
+  }
+
+  /**
    * Update session statistics
    */
   private updateSessionStats(requestId: string, updateCount: number): void {
@@ -223,7 +309,31 @@ export class DatabaseService {
   }
 
   /**
-   * Export polling proof as JSON
+   * Export signed proof as JSON
+   */
+  async exportSignedProof(requestId: string): Promise<string> {
+    const signedProof = await this.getSignedProof(requestId);
+
+    if (!signedProof) {
+      throw new Error(`No signed proof found for request ID: ${requestId}`);
+    }
+
+    const exportData = {
+      exportTimestamp: Date.now(),
+      signedProof,
+      metadata: {
+        version: '1.0.0',
+        exportFormat: 'JSON',
+        certificatePinning: true,
+        digitallySigned: true
+      }
+    };
+
+    return JSON.stringify(exportData, null, 2);
+  }
+
+  /**
+   * Export polling proof as JSON (legacy, without signature)
    */
   async exportPollingProof(requestId: string): Promise<string> {
     const proof = await this.getPollingCycleProof(requestId);
@@ -238,7 +348,8 @@ export class DatabaseService {
       metadata: {
         version: '1.0.0',
         exportFormat: 'JSON',
-        certificatePinning: true
+        certificatePinning: true,
+        digitallySigned: false
       }
     };
 

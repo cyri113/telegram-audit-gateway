@@ -3,6 +3,7 @@ import { CertificateService } from './certificate-service';
 import { TelegramApiService } from './telegram-api-service';
 import { ProofService } from './proof-service';
 import { DatabaseService } from './database-service';
+import { SignatureService, SignedProof } from './signature-service';
 
 export class PollingService {
   private isPolling: boolean = false;
@@ -11,17 +12,20 @@ export class PollingService {
   private telegramApiService: TelegramApiService;
   private proofService: ProofService;
   private databaseService: DatabaseService;
+  private signatureService: SignatureService;
 
   constructor(
     certificateService: CertificateService,
     telegramApiService: TelegramApiService,
     proofService: ProofService,
-    databaseService: DatabaseService
+    databaseService: DatabaseService,
+    signatureService: SignatureService
   ) {
     this.certificateService = certificateService;
     this.telegramApiService = telegramApiService;
     this.proofService = proofService;
     this.databaseService = databaseService;
+    this.signatureService = signatureService;
     console.log('🔄 Polling service initialized');
   }
 
@@ -39,6 +43,7 @@ export class PollingService {
     console.log(`📡 Polling every ${config.intervalMs}ms`);
     console.log(`⏱️  Long polling timeout: ${config.timeout}s`);
     console.log(`📨 Max messages per poll: ${config.limit}`);
+    console.log(`🔏 Digital signatures: Enabled`);
 
     while (this.isPolling) {
       try {
@@ -48,10 +53,16 @@ export class PollingService {
           console.log(`📨 [${proof.requestId}] Received ${proof.messagesReceived} messages`);
           console.log(`🔒 Certificate verified: ${proof.pollResponse.certVerified ? '✅' : '❌'}`);
           console.log(`🔗 Next offset: ${proof.pollResponse.nextOffset}`);
+
+          // Sign the proof when messages are received
+          const signedProof = this.signatureService.signProof(proof);
+          this.databaseService.storeSignedProof(signedProof);
+          console.log(`🔏 Proof digitally signed with key ID: ${signedProof.signature.keyId}`);
         } else {
           console.log(`⏱️  [${proof.requestId}] No new messages (offset: ${proof.pollRequest.offset})`);
           console.log(`🔒 Certificate verified: ${proof.pollResponse.certVerified ? '✅' : '❌'}`);
           console.log(`💾 Database storage: Skipped (no messages)`);
+          console.log(`🔏 Digital signature: Skipped (no messages)`);
         }
 
       } catch (error) {
@@ -171,5 +182,19 @@ export class PollingService {
     }
 
     return await this.databaseService.getSessionStats(this.sessionId);
+  }
+
+  /**
+   * Get signature service information
+   */
+  getSignatureInfo(): { algorithm: string; keySize: number; keyId: string } {
+    return this.signatureService.getSignatureInfo();
+  }
+
+  /**
+   * Verify a signed proof
+   */
+  verifySignedProof(signedProof: SignedProof): boolean {
+    return this.signatureService.verifySignedProof(signedProof);
   }
 } 

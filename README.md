@@ -1,290 +1,238 @@
-# Telegram Proof POC - TLS Certificate Pinning + Comprehensive Logging
+# TG-Veri: Telegram Message Polling with Certificate Pinning & Digital Signatures
 
-A TypeScript POC for recurring Telegram message polling with TLS certificate pinning and comprehensive proof generation.
+A proof-of-concept (POC) for recurring Telegram message polling with TLS certificate pinning, comprehensive logging, and **digital signatures** for cryptographic authenticity and non-repudiation.
 
-## Features
+## 🔐 Security Features
 
-✅ **TLS Certificate Pinning**
+- **TLS Certificate Pinning**: Hardcoded fingerprint verification on every request
+- **Digital Signatures**: RSA-SHA256 signatures on all proof records with messages
+- **Comprehensive Logging**: SHA-256 hashes of requests and responses
+- **Unique Request IDs**: UUID-based request tracking
+- **Offset Management**: Prevents duplicate message processing
+- **SQLite Storage**: All polling activity stored in local database
 
-- Hardcoded Telegram certificate fingerprint verification
-- Certificate verification on every polling request
-- Automatic polling stop on certificate mismatch
-- Detailed certificate verification logging
+## 🏗️ Architecture
 
-✅ **Recurring Polling with Logging**
-
-- Configurable polling interval (default: 5 seconds)
-- Unique request ID generation for each poll
-- Comprehensive request/response logging
-- SHA-256 response hashing
-- Offset management to avoid duplicate messages
-- SQLite database storage for all activity
-
-✅ **Proof Generation**
-
-- Complete proof records for each polling cycle
-- Request → Response linking via request ID
-- Certificate verification status tracking
-- Exportable JSON proof files
-- Session statistics and history
-
-## Project Structure
+The POC is structured as a service-oriented architecture with dependency injection:
 
 ```
-telegram-proof-poc/
-├── src/
-│   ├── index.ts              # Main entry point
-│   ├── telegram-poller.ts    # Core polling with certificate pinning
-│   ├── database.ts           # SQLite operations
-│   └── types.ts              # TypeScript interfaces
-├── certs/
-│   └── telegram-cert.pem     # Downloaded certificate (auto-created)
-├── package.json
-├── tsconfig.json
-├── env.example               # Environment variables template
-├── proof_database.sqlite     # Auto-created SQLite database
-└── README.md
+┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
+│ Certificate     │    │ Telegram API     │    │ Proof           │
+│ Service         │    │ Service          │    │ Service         │
+│                 │    │                  │    │                 │
+│ • Download cert │    │ • Make API calls │    │ • Generate      │
+│ • Verify pin    │    │ • Cert pinning   │    │   proofs        │
+│ • Store cert    │    │ • Sanitize URLs  │    │ • Validate      │
+└─────────────────┘    └──────────────────┘    └─────────────────┘
+         │                       │                       │
+         └───────────────────────┼───────────────────────┘
+                                 │
+                    ┌──────────────────┐    ┌─────────────────┐
+                    │ Database         │    │ Signature       │
+                    │ Service          │    │ Service         │
+                    │                  │    │                 │
+                    │ • Store requests │    │ • Sign proofs   │
+                    │ • Store responses│    │ • Verify sigs   │
+                    │ • Store proofs   │    │ • Key management│
+                    └──────────────────┘    └─────────────────┘
+                                 │                       │
+                                 └───────────────────────┘
+                                           │
+                                ┌──────────────────┐
+                                │ Polling          │
+                                │ Service          │
+                                │                  │
+                                │ • Orchestrate    │
+                                │ • Recurring      │
+                                │ • Error handling │
+                                └──────────────────┘
 ```
 
-## Quick Start
+## 🚀 Quick Start
 
-### 1. Install Dependencies
+### Prerequisites
+
+- Node.js 18+
+- TypeScript
+- Telegram Bot Token
+
+### Installation
 
 ```bash
+# Clone and install dependencies
+git clone <repository>
+cd tg-veri
 npm install
-```
 
-### 2. Configure Bot Token
-
-Copy the example environment file and add your bot token:
-
-```bash
+# Set up environment
 cp env.example .env
+# Edit .env and add your TELEGRAM_BOT_TOKEN
 ```
 
-Edit `.env` and add your Telegram bot token:
-
-```
-TELEGRAM_BOT_TOKEN=your_actual_bot_token_here
-```
-
-### 3. Get Your Bot Token
-
-1. Message [@BotFather](https://t.me/botfather) on Telegram
-2. Send `/newbot` to create a new bot
-3. Follow the instructions to get your bot token
-4. Add the token to your `.env` file
-
-### 4. Run the POC
+### Usage
 
 ```bash
-# Start polling (runs indefinitely)
+# Start polling with certificate pinning and digital signatures
 npm start
 
-# Or run in development mode
-npm run dev
+# Test certificate download and verification
+npm run test-cert
+
+# Test digital signature functionality
+npm run test-signature
+
+# Export a signed proof (with digital signature)
+npm run export-signed <request-id>
+
+# Export a proof (legacy, without signature)
+npm run export <request-id>
+
+# Show polling history for a session
+npm run history <session-id>
 ```
 
-## Usage Examples
+## 🔏 Digital Signatures
 
-### Start Polling
+The POC now includes **digital signatures** for cryptographic authenticity:
 
-```bash
-npm start
-```
+### Features
 
-The poller will:
+- **RSA-SHA256 Algorithm**: Industry-standard asymmetric cryptography
+- **Automatic Signing**: All proofs with messages are automatically signed
+- **Tampering Detection**: Any modification to signed data is detected
+- **Key Management**: Unique key IDs and key pair export/import
+- **Canonical Representation**: Consistent signing regardless of property order
 
-- Download and verify Telegram's current certificate
-- Start recurring polling every 5 seconds
-- Verify certificate on every request
-- Log all activity to SQLite database
-- Continue until stopped (Ctrl+C) or certificate verification fails
+### Signature Process
 
-### Export Proof for Specific Request
+1. **Proof Generation**: When messages are received, a proof is created
+2. **Canonical Format**: Proof data is converted to canonical JSON format
+3. **Digital Signature**: RSA-SHA256 signature is generated using private key
+4. **Storage**: Signed proof is stored in database with signature metadata
+5. **Verification**: Signatures can be verified using the public key
 
-```bash
-npm run export <request_id>
-```
-
-### View Polling History
-
-```bash
-npm run history <session_id>
-```
-
-## Configuration
-
-### Environment Variables
-
-| Variable              | Default  | Description                      |
-| --------------------- | -------- | -------------------------------- |
-| `TELEGRAM_BOT_TOKEN`  | Required | Your Telegram bot token          |
-| `POLLING_INTERVAL_MS` | 5000     | Polling interval in milliseconds |
-| `POLLING_TIMEOUT`     | 30       | Long polling timeout in seconds  |
-| `POLLING_LIMIT`       | 100      | Max messages per poll            |
-
-### Certificate Pinning
-
-The POC uses a hardcoded certificate fingerprint for Telegram's API:
-
-```
-80:58:CE:C7:28:68:D2:99:42:91:1E:43:06:54:D2:D6:F0:9C:DD:E2:F7:6F:68:A0:8A:EA:0C:15:FB:DB:8C:CD
-```
-
-**⚠️ Important**: This fingerprint may change when Telegram renews their certificate. You should update the `PINNED_FINGERPRINT` in `src/telegram-poller.ts` when needed.
-
-## Database Schema
-
-The SQLite database (`proof_database.sqlite`) contains three tables:
-
-### `polling_requests`
-
-- `request_id` (TEXT, PRIMARY KEY)
-- `timestamp` (INTEGER)
-- `endpoint` (TEXT)
-- `offset` (INTEGER)
-- `limit_count` (INTEGER)
-- `timeout` (INTEGER)
-
-### `polling_responses`
-
-- `request_id` (TEXT, FOREIGN KEY)
-- `response_timestamp` (INTEGER)
-- `status_code` (INTEGER)
-- `update_count` (INTEGER)
-- `next_offset` (INTEGER)
-- `response_hash` (TEXT)
-- `cert_verified` (BOOLEAN)
-- `cert_fingerprint` (TEXT)
-- `full_updates` (TEXT, JSON)
-
-### `polling_sessions`
-
-- `session_id` (TEXT, PRIMARY KEY)
-- `start_timestamp` (INTEGER)
-- `end_timestamp` (INTEGER)
-- `total_polls` (INTEGER)
-- `total_messages_received` (INTEGER)
-- `bot_token_hash` (TEXT)
-
-## Proof Format
-
-Each polling cycle generates a proof with the following structure:
+### Example Signed Proof
 
 ```json
 {
-  "exportTimestamp": 1703123456789,
   "proof": {
-    "requestId": "uuid-here",
+    "requestId": "uuid-123",
     "pollRequest": {
-      "requestId": "uuid-here",
-      "timestamp": 1703123456789,
-      "endpoint": "https://api.telegram.org/bot<token>/getUpdates",
-      "offset": 123,
-      "limit": 100,
-      "timeout": 30
+      /* request details */
     },
     "pollResponse": {
-      "requestId": "uuid-here",
-      "responseTimestamp": 1703123456789,
-      "statusCode": 200,
-      "updates": [...],
-      "updateCount": 5,
-      "responseHash": "sha256-hash-here",
-      "certVerified": true,
-      "certFingerprint": "A5:74:0C:8A:CF:5C:FC:40:78:B6:3E:62:92:2C:CA:1D:4C:29:0B:BB",
-      "nextOffset": 128
+      /* response details */
     },
-    "messagesReceived": 5
+    "messagesReceived": 2
   },
-  "metadata": {
-    "version": "1.0.0",
-    "exportFormat": "JSON",
-    "certificatePinning": true
-  }
+  "signature": {
+    "signature": "base64-encoded-signature",
+    "publicKey": "-----BEGIN PUBLIC KEY-----...",
+    "algorithm": "RSA-SHA256",
+    "timestamp": 1703123456789,
+    "keyId": "a1b2c3d4e5f6g7h8"
+  },
+  "version": "1.0.0"
 }
 ```
 
-## Security Features
+## 📊 Database Schema
 
-### Certificate Pinning
+The SQLite database stores:
 
-- Verifies Telegram's certificate fingerprint on every request
-- Stops polling immediately if certificate doesn't match
-- Prevents man-in-the-middle attacks
-- Logs all certificate verification attempts
+- **polling_requests**: All API requests with timestamps and parameters
+- **polling_responses**: All API responses with certificate verification status
+- **polling_sessions**: Session metadata and statistics
+- **signed_proofs**: Digitally signed proofs with signature metadata
 
-### Request Tracking
+## 🔍 Certificate Pinning
 
-- Unique request ID for each poll
-- Complete request/response logging
-- SHA-256 hashing of responses
-- Timestamp tracking for audit trails
+The POC verifies the Telegram API certificate fingerprint on every request:
 
-### Database Security
-
-- Bot token stored as SHA-256 hash only
-- All sensitive data hashed before storage
-- SQL injection prevention with parameterized queries
-- **Endpoint URLs sanitized** - bot tokens replaced with `<BOT_TOKEN>` placeholder
-
-## Troubleshooting
-
-### Certificate Verification Fails
-
-If you see "Certificate pinning failed" errors:
-
-1. Check if Telegram has renewed their certificate
-2. Update the `PINNED_FINGERPRINT` in `src/telegram-poller.ts`
-3. Run the POC to download the new certificate info
-
-### Bot Token Issues
-
-- Ensure your bot token is correct
-- Check that the bot is active and not blocked
-- Verify the token format: `123456789:ABCdefGHIjklMNOpqrsTUVwxyz`
-
-### Database Issues
-
-- The SQLite database is auto-created
-- Check file permissions in the project directory
-- Delete `proof_database.sqlite` to reset the database
-
-## Development
-
-### Build
-
-```bash
-npm run build
+```typescript
+// Hardcoded fingerprint (update when Telegram changes certificates)
+const TELEGRAM_CERT_FINGERPRINT =
+  "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD";
 ```
 
-### Development Mode
+To update the fingerprint when Telegram rotates certificates:
 
 ```bash
+npm run test-cert
+```
+
+## 📝 Logging
+
+Comprehensive logging includes:
+
+- Request/response timestamps
+- SHA-256 hashes of all data
+- Certificate verification status
+- Digital signature information
+- Error details and security alerts
+
+## 🛡️ Security Considerations
+
+- **Bot Token**: Stored as SHA-256 hash in database
+- **Certificate Pinning**: Prevents MITM attacks
+- **Digital Signatures**: Ensures data integrity and authenticity
+- **Unique Request IDs**: Prevents replay attacks
+- **Offset Management**: Prevents duplicate message processing
+
+## 🔧 Configuration
+
+Key configuration options in `src/index.ts`:
+
+```typescript
+const config: PollingConfig = {
+  botToken: process.env.TELEGRAM_BOT_TOKEN!,
+  intervalMs: 5000, // Poll every 5 seconds
+  timeout: 30, // Long polling timeout
+  limit: 100, // Max messages per poll
+};
+```
+
+## 📁 Project Structure
+
+```
+tg-veri/
+├── src/
+│   ├── services/
+│   │   ├── certificate-service.ts    # Certificate operations
+│   │   ├── telegram-api-service.ts   # API communication
+│   │   ├── proof-service.ts          # Proof generation
+│   │   ├── database-service.ts       # Database operations
+│   │   ├── signature-service.ts      # Digital signatures
+│   │   └── polling-service.ts        # Orchestration
+│   ├── types.ts                      # TypeScript interfaces
+│   ├── database.ts                   # Database schema
+│   ├── index.ts                      # Main entry point
+│   ├── test-cert.ts                  # Certificate testing
+│   └── test-signature.ts             # Signature testing
+├── package.json
+├── tsconfig.json
+├── .env.example
+└── README.md
+```
+
+## 🧪 Testing
+
+```bash
+# Test certificate functionality
+npm run test-cert
+
+# Test digital signature functionality
+npm run test-signature
+
+# Run in development mode
 npm run dev
 ```
 
-### Clean Build
-
-```bash
-npm run clean
-npm run build
-```
-
-## Dependencies
-
-- **node-fetch**: HTTP requests with certificate pinning
-- **sqlite3**: Database storage
-- **uuid**: Unique ID generation
-- **dotenv**: Environment variable management
-- **TypeScript**: Type safety and compilation
-
-## License
+## 📄 License
 
 MIT License - see LICENSE file for details.
 
-## Contributing
+## 🤝 Contributing
 
 1. Fork the repository
 2. Create a feature branch
@@ -292,9 +240,6 @@ MIT License - see LICENSE file for details.
 4. Add tests if applicable
 5. Submit a pull request
 
-## Security Notes
+## ⚠️ Disclaimer
 
-- This is a POC for educational purposes
-- Certificate fingerprints should be updated regularly
-- Production use requires additional security measures
-- Always verify certificate fingerprints from official sources
+This is a proof-of-concept for educational and research purposes. Use in production at your own risk.
