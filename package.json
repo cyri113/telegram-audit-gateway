@@ -1,0 +1,36 @@
+{
+  "name": "telegram-proof-poc",
+  "version": "1.0.0",
+  "description": "TLS Certificate Pinning + Comprehensive Logging for Recurring Telegram Message Polling",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "ts-node src/index.ts",
+    "test-cert": "ts-node src/test-cert.ts",
+    "clean": "rm -rf dist",
+    "postinstall": "npm run build"
+  },
+  "keywords": [
+    "telegram",
+    "certificate-pinning",
+    "proof",
+    "polling",
+    "typescript"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "node-fetch": "^3.3.2",
+    "sqlite3": "^5.1.6",
+    "uuid": "^9.0.1",
+    "dotenv": "^16.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.8.0",
+    "@types/uuid": "^9.0.6",
+    "@types/sqlite3": "^3.1.9",
+    "typescript": "^5.2.2",
+    "ts-node": "^10.9.1"
+  }
+}

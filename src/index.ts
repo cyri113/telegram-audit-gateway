@@ -1,0 +1,147 @@
+import dotenv from 'dotenv';
+import { TelegramRecurringPoller, downloadTelegramCertificate } from './telegram-poller';
+import { PollingConfig } from './types';
+import { initDatabase, exportPollingProof, getPollingHistory } from './database';
+
+// Load environment variables
+dotenv.config();
+
+async function runRecurringPollingPOC() {
+  try {
+    // Initialize database
+    initDatabase();
+
+    // Check for required environment variable
+    const botToken = process.env.TELEGRAM_BOT_TOKEN;
+    if (!botToken) {
+      console.error('❌ TELEGRAM_BOT_TOKEN environment variable is required');
+      console.log('💡 Please set your bot token in a .env file or environment variable');
+      process.exit(1);
+    }
+
+    // Download and display current Telegram certificate info
+    console.log('🔍 Downloading current Telegram certificate...');
+    try {
+      const certInfo = await downloadTelegramCertificate();
+      console.log('📜 Current Telegram Certificate Info:');
+      console.log(`   Fingerprint: ${certInfo.fingerprint}`);
+      console.log(`   Subject: ${certInfo.subject}`);
+      console.log(`   Issuer: ${certInfo.issuer}`);
+      console.log(`   Valid From: ${certInfo.validFrom.toISOString()}`);
+      console.log(`   Valid To: ${certInfo.validTo.toISOString()}`);
+      console.log('');
+    } catch (error) {
+      console.warn('⚠️  Could not download certificate info:', error);
+    }
+
+    // Create polling configuration
+    const config: PollingConfig = {
+      botToken,
+      intervalMs: 5000,  // Poll every 5 seconds
+      timeout: 30,       // Long polling timeout
+      limit: 100         // Max messages per poll
+    };
+
+    console.log('🚀 Starting recurring Telegram polling with certificate pinning...');
+    console.log(`📡 Polling every ${config.intervalMs}ms`);
+    console.log(`⏱️  Long polling timeout: ${config.timeout}s`);
+    console.log(`📨 Max messages per poll: ${config.limit}`);
+    console.log('🔐 Certificate pinning is enabled');
+    console.log('📊 All polling activity will be logged to SQLite database');
+    console.log('');
+
+    // Create poller instance
+    const poller = new TelegramRecurringPoller();
+
+    // Handle graceful shutdown
+    process.on('SIGINT', async () => {
+      console.log('\n🛑 Received SIGINT, stopping polling...');
+      await poller.stopPolling();
+
+      // Wait a moment for cleanup
+      setTimeout(() => {
+        console.log('👋 Goodbye!');
+        process.exit(0);
+      }, 1000);
+    });
+
+    process.on('SIGTERM', async () => {
+      console.log('\n🛑 Received SIGTERM, stopping polling...');
+      await poller.stopPolling();
+
+      setTimeout(() => {
+        console.log('👋 Goodbye!');
+        process.exit(0);
+      }, 1000);
+    });
+
+    // Start polling (runs indefinitely until stopped)
+    await poller.startPolling(config);
+
+  } catch (error) {
+    console.error('❌ Fatal error:', error);
+    process.exit(1);
+  }
+}
+
+// Utility function to export proof for a specific request
+async function exportProof(requestId: string): Promise<void> {
+  try {
+    const proofJson = await exportPollingProof(requestId);
+    console.log('📄 Exported proof:');
+    console.log(proofJson);
+  } catch (error) {
+    console.error('❌ Error exporting proof:', error);
+  }
+}
+
+// Utility function to show polling history
+async function showHistory(sessionId: string): Promise<void> {
+  try {
+    const history = await getPollingHistory(sessionId);
+    console.log(`📊 Polling history for session ${sessionId}:`);
+    console.log(`Total polls: ${history.length}`);
+
+    history.forEach((proof, index) => {
+      console.log(`\n[${index + 1}] Request: ${proof.requestId}`);
+      console.log(`   Timestamp: ${new Date(proof.pollRequest.timestamp).toISOString()}`);
+      console.log(`   Messages: ${proof.messagesReceived}`);
+      console.log(`   Certificate: ${proof.pollResponse.certVerified ? '✅ Verified' : '❌ Failed'}`);
+    });
+  } catch (error) {
+    console.error('❌ Error getting history:', error);
+  }
+}
+
+// Check if running in utility mode
+const args = process.argv.slice(2);
+if (args.length > 0) {
+  const command = args[0];
+
+  switch (command) {
+    case 'export':
+      if (args[1]) {
+        exportProof(args[1]);
+      } else {
+        console.error('❌ Please provide a request ID for export');
+      }
+      break;
+
+    case 'history':
+      if (args[1]) {
+        showHistory(args[1]);
+      } else {
+        console.error('❌ Please provide a session ID for history');
+      }
+      break;
+
+    default:
+      console.log('Available commands:');
+      console.log('  npm start          - Start polling');
+      console.log('  npm run export <id> - Export proof for request ID');
+      console.log('  npm run history <id> - Show history for session ID');
+  }
+} else {
+  // Run the main polling POC
+  runRecurringPollingPOC();
+} 
