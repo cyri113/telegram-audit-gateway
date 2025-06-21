@@ -1,4 +1,4 @@
-# Telegram Verification POC
+# Telegram Audit Gateway
 
 A TypeScript proof-of-concept for recurring Telegram message polling with **TLS certificate pinning**, **digital signatures**, and **audit-only pipeline architecture** for maximum privacy and security.
 
