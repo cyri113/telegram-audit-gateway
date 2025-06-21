@@ -1,16 +1,16 @@
 import dotenv from 'dotenv';
-import { TelegramRecurringPoller, downloadTelegramCertificate } from './telegram-poller';
 import { PollingConfig } from './types';
-import { initDatabase, exportPollingProof, getPollingHistory } from './database';
+import { CertificateService } from './services/certificate-service';
+import { TelegramApiService } from './services/telegram-api-service';
+import { ProofService } from './services/proof-service';
+import { DatabaseService } from './services/database-service';
+import { PollingService } from './services/polling-service';
 
 // Load environment variables
 dotenv.config();
 
 async function runRecurringPollingPOC() {
   try {
-    // Initialize database
-    initDatabase();
-
     // Check for required environment variable
     const botToken = process.env.TELEGRAM_BOT_TOKEN;
     if (!botToken) {
@@ -19,10 +19,24 @@ async function runRecurringPollingPOC() {
       process.exit(1);
     }
 
+    // Initialize services with dependency injection
+    console.log('🚀 Initializing services...');
+
+    const certificateService = new CertificateService();
+    const telegramApiService = new TelegramApiService(certificateService);
+    const proofService = new ProofService();
+    const databaseService = new DatabaseService();
+    const pollingService = new PollingService(
+      certificateService,
+      telegramApiService,
+      proofService,
+      databaseService
+    );
+
     // Download and display current Telegram certificate info
     console.log('🔍 Downloading current Telegram certificate...');
     try {
-      const certInfo = await downloadTelegramCertificate();
+      const certInfo = await certificateService.downloadTelegramCertificate();
       console.log('📜 Current Telegram Certificate Info:');
       console.log(`   Fingerprint: ${certInfo.fingerprint}`);
       console.log(`   Subject: ${certInfo.subject}`);
@@ -32,6 +46,14 @@ async function runRecurringPollingPOC() {
       console.log('');
     } catch (error) {
       console.warn('⚠️  Could not download certificate info:', error);
+    }
+
+    // Test API connection
+    console.log('🔍 Testing Telegram API connection...');
+    const connectionTest = await telegramApiService.testConnection(botToken);
+    if (!connectionTest) {
+      console.error('❌ Failed to connect to Telegram API');
+      process.exit(1);
     }
 
     // Create polling configuration
@@ -50,13 +72,13 @@ async function runRecurringPollingPOC() {
     console.log('📊 All polling activity will be logged to SQLite database');
     console.log('');
 
-    // Create poller instance
-    const poller = new TelegramRecurringPoller();
-
     // Handle graceful shutdown
     process.on('SIGINT', async () => {
       console.log('\n🛑 Received SIGINT, stopping polling...');
-      await poller.stopPolling();
+      await pollingService.stopPolling();
+
+      // Close database connection
+      databaseService.close();
 
       // Wait a moment for cleanup
       setTimeout(() => {
@@ -67,7 +89,10 @@ async function runRecurringPollingPOC() {
 
     process.on('SIGTERM', async () => {
       console.log('\n🛑 Received SIGTERM, stopping polling...');
-      await poller.stopPolling();
+      await pollingService.stopPolling();
+
+      // Close database connection
+      databaseService.close();
 
       setTimeout(() => {
         console.log('👋 Goodbye!');
@@ -76,7 +101,7 @@ async function runRecurringPollingPOC() {
     });
 
     // Start polling (runs indefinitely until stopped)
-    await poller.startPolling(config);
+    await pollingService.startPolling(config);
 
   } catch (error) {
     console.error('❌ Fatal error:', error);
@@ -87,9 +112,11 @@ async function runRecurringPollingPOC() {
 // Utility function to export proof for a specific request
 async function exportProof(requestId: string): Promise<void> {
   try {
-    const proofJson = await exportPollingProof(requestId);
+    const databaseService = new DatabaseService();
+    const proofJson = await databaseService.exportPollingProof(requestId);
     console.log('📄 Exported proof:');
     console.log(proofJson);
+    databaseService.close();
   } catch (error) {
     console.error('❌ Error exporting proof:', error);
   }
@@ -98,7 +125,8 @@ async function exportProof(requestId: string): Promise<void> {
 // Utility function to show polling history
 async function showHistory(sessionId: string): Promise<void> {
   try {
-    const history = await getPollingHistory(sessionId);
+    const databaseService = new DatabaseService();
+    const history = await databaseService.getPollingHistory(sessionId);
     console.log(`📊 Polling history for session ${sessionId}:`);
     console.log(`Total polls: ${history.length}`);
 
@@ -108,6 +136,8 @@ async function showHistory(sessionId: string): Promise<void> {
       console.log(`   Messages: ${proof.messagesReceived}`);
       console.log(`   Certificate: ${proof.pollResponse.certVerified ? '✅ Verified' : '❌ Failed'}`);
     });
+
+    databaseService.close();
   } catch (error) {
     console.error('❌ Error getting history:', error);
   }
