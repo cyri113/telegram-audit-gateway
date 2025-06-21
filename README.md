@@ -1,232 +1,235 @@
-# TG-Veri: Telegram Message Polling with Certificate Pinning & Digital Signatures
+# Telegram Verification POC
 
-A proof-of-concept (POC) for recurring Telegram message polling with TLS certificate pinning, comprehensive logging, and **digital signatures** for cryptographic authenticity and non-repudiation.
+A TypeScript proof-of-concept for recurring Telegram message polling with **TLS certificate pinning**, **digital signatures**, and **audit-only pipeline architecture** for maximum privacy and security.
+
+## 🏗️ Architecture Overview
+
+This POC implements a **secure data pipeline** that acts as a verification gateway with **audit-only storage**:
+
+- **🔐 Security**: TLS certificate pinning, digital signatures, request/response verification
+- **🔄 Pipeline**: Passes full data to downstream services while storing only audit data locally
+- **📊 Privacy**: Stores only security proofs and audit records, **no personal message content**
+- **🔍 Audit**: Comprehensive logging and proof generation for compliance
+- **⚡ Scalable**: Service-oriented architecture with dependency injection
+
+## 🚀 Features
+
+### Core Security
+
+- **TLS Certificate Pinning**: Verifies Telegram's SSL certificate fingerprint
+- **Digital Signatures**: RSA-SHA256 signatures on all proofs
+- **Request/Response Tracking**: Unique IDs, timestamps, and hashes
+- **Offset Management**: Reliable message polling with no duplicates
+
+### Pipeline Architecture
+
+- **Data Pipeline**: Passes full Telegram data to downstream services
+- **Audit-Only Storage**: Stores only security proofs locally
+- **Downstream Integration**: Configurable endpoints for processing services
+- **Error Handling**: Graceful failure handling and retry logic
+
+### Privacy & Compliance
+
+- **Privacy by Design**: No personal data stored locally
+- **Audit Trails**: Complete verification records for compliance
+- **Data Minimization**: Only essential security data retained
+- **Single Database**: All audit data in one `audit_database.sqlite`
+
+## 📦 Installation
+
+```bash
+# Clone the repository
+git clone <repository-url>
+cd tg-veri
+
+# Install dependencies
+npm install
+
+# Set up environment variables
+cp env.example .env
+# Edit .env with your Telegram bot token
+```
+
+## ⚙️ Configuration
+
+Create a `.env` file with your Telegram bot token:
+
+```env
+TELEGRAM_BOT_TOKEN=your_bot_token_here
+```
+
+## 🚀 Usage
+
+### Start Polling with Audit-Only Architecture
+
+```bash
+npm start
+```
+
+This starts the polling service with:
+
+- Certificate pinning verification
+- Digital signature generation
+- Pipeline processing to downstream services
+- Audit-only storage (no personal data)
+- Comprehensive logging
+
+### Demo Pipeline Architecture
+
+```bash
+npm run demo-pipeline
+```
+
+Demonstrates the pipeline architecture with mock downstream services.
+
+### Export and Audit Commands
+
+```bash
+# Export audit record for a specific request
+npm run export-audit <request-id>
+
+# Show recent audit records
+npm run audit [limit]
+```
+
+### Test Commands
+
+```bash
+# Test certificate pinning
+npm run test-cert
+
+# Test digital signatures
+npm run test-signature
+```
+
+## 🏗️ Service Architecture
+
+The application uses a service-oriented architecture with dependency injection:
+
+### Core Services
+
+- **CertificateService**: TLS certificate pinning and verification
+- **TelegramApiService**: Telegram Bot API communication
+- **ProofService**: Request/response proof generation
+- **SignatureService**: Digital signature generation and verification
+
+### Pipeline Services
+
+- **DataPipelineService**: Orchestrates data flow to downstream services
+- **MinimalAuditService**: Stores audit records with digital signatures
+- **PollingService**: Main polling orchestration with pipeline integration
+
+## 🔄 Pipeline Flow
+
+1. **Poll Telegram API** with certificate verification
+2. **Generate Security Proof** with digital signature
+3. **Process Through Pipeline**:
+   - Pass full data to downstream services
+   - Store audit record with signature locally
+   - Handle errors and retries
+4. **Update Offset** for next poll
+5. **Log Results** for monitoring
+
+## 📊 Data Storage
+
+### Local Storage (Audit-Only)
+
+- **Audit Records**: Security proofs, timestamps, hashes, digital signatures
+- **Session Data**: Polling session metadata
+- **Downstream Status**: Success/failure tracking
+
+### Downstream Services (Full Data)
+
+- **Message Content**: Complete Telegram updates
+- **User Data**: Full user information
+- **Media**: Files, photos, documents
 
 ## 🔐 Security Features
 
-- **TLS Certificate Pinning**: Hardcoded fingerprint verification on every request
-- **Digital Signatures**: RSA-SHA256 signatures on all proof records with messages
-- **Comprehensive Logging**: SHA-256 hashes of requests and responses
-- **Unique Request IDs**: UUID-based request tracking
-- **Offset Management**: Prevents duplicate message processing
-- **SQLite Storage**: All polling activity stored in local database
+### Certificate Pinning
 
-## 🏗️ Architecture
+- Downloads and verifies Telegram's SSL certificate
+- Stores certificate fingerprint for verification
+- Rejects connections with mismatched certificates
 
-The POC is structured as a service-oriented architecture with dependency injection:
+### Digital Signatures
+
+- RSA-SHA256 signatures on all proofs
+- Public/private key pair generation
+- Signature verification for integrity
+
+### Request Tracking
+
+- Unique request IDs for each poll
+- Timestamp tracking and validation
+- Response hash verification
+
+## 📈 Monitoring and Logging
+
+The service provides comprehensive logging:
 
 ```
-┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
-│ Certificate     │    │ Telegram API     │    │ Proof           │
-│ Service         │    │ Service          │    │ Service         │
-│                 │    │                  │    │                 │
-│ • Download cert │    │ • Make API calls │    │ • Generate      │
-│ • Verify pin    │    │ • Cert pinning   │    │   proofs        │
-│ • Store cert    │    │ • Sanitize URLs  │    │ • Validate      │
-└─────────────────┘    └──────────────────┘    └─────────────────┘
-         │                       │                       │
-         └───────────────────────┼───────────────────────┘
-                                 │
-                    ┌──────────────────┐    ┌─────────────────┐
-                    │ Database         │    │ Signature       │
-                    │ Service          │    │ Service         │
-                    │                  │    │                 │
-                    │ • Store requests │    │ • Sign proofs   │
-                    │ • Store responses│    │ • Verify sigs   │
-                    │ • Store proofs   │    │ • Key management│
-                    └──────────────────┘    └─────────────────┘
-                                 │                       │
-                                 └───────────────────────┘
-                                           │
-                                ┌──────────────────┐
-                                │ Polling          │
-                                │ Service          │
-                                │                  │
-                                │ • Orchestrate    │
-                                │ • Recurring      │
-                                │ • Error handling │
-                                └──────────────────┘
+🚀 Starting recurring Telegram polling with audit-only architecture...
+📡 Polling every 5000ms
+⏱️  Long polling timeout: 30s
+📨 Max messages per poll: 100
+🔐 Certificate pinning is enabled
+🔏 Digital signatures are enabled
+🔄 Pipeline architecture is enabled
+📊 Audit-only storage is enabled
+📡 Downstream services will receive full data
+
+📨 [req-123] Received 5 messages
+🔒 Certificate verified: ✅
+🔄 Pipeline processing: ✅
+📊 Audit stored: ✅
+📡 Downstream services: 3 successful
 ```
 
-## 🚀 Quick Start
+## 🔧 Development
 
-### Prerequisites
+### Project Structure
 
-- Node.js 18+
-- TypeScript
-- Telegram Bot Token
+```
+src/
+├── services/           # Service layer
+│   ├── certificate-service.ts
+│   ├── telegram-api-service.ts
+│   ├── proof-service.ts
+│   ├── signature-service.ts
+│   ├── data-pipeline-service.ts
+│   ├── minimal-audit-service.ts
+│   └── polling-service.ts
+├── types.ts           # TypeScript type definitions
+├── index.ts           # Main entry point
+└── demo-pipeline.ts   # Pipeline demonstration
+```
 
-### Installation
+### Building
 
 ```bash
-# Clone and install dependencies
-git clone <repository>
-cd tg-veri
-npm install
-
-# Set up environment
-cp env.example .env
-# Edit .env and add your TELEGRAM_BOT_TOKEN
+npm run build
 ```
 
-### Usage
+### Development Mode
 
 ```bash
-# Start polling with certificate pinning and digital signatures
-npm start
-
-# Test certificate download and verification
-npm run test-cert
-
-# Test digital signature functionality
-npm run test-signature
-
-# Export a signed proof (with digital signature)
-npm run export-signed <request-id>
-
-# Export a proof (legacy, without signature)
-npm run export <request-id>
-
-# Show polling history for a session
-npm run history <session-id>
-```
-
-## 🔏 Digital Signatures
-
-The POC now includes **digital signatures** for cryptographic authenticity:
-
-### Features
-
-- **RSA-SHA256 Algorithm**: Industry-standard asymmetric cryptography
-- **Automatic Signing**: All proofs with messages are automatically signed
-- **Tampering Detection**: Any modification to signed data is detected
-- **Key Management**: Unique key IDs and key pair export/import
-- **Canonical Representation**: Consistent signing regardless of property order
-
-### Signature Process
-
-1. **Proof Generation**: When messages are received, a proof is created
-2. **Canonical Format**: Proof data is converted to canonical JSON format
-3. **Digital Signature**: RSA-SHA256 signature is generated using private key
-4. **Storage**: Signed proof is stored in database with signature metadata
-5. **Verification**: Signatures can be verified using the public key
-
-### Example Signed Proof
-
-```json
-{
-  "proof": {
-    "requestId": "uuid-123",
-    "pollRequest": {
-      /* request details */
-    },
-    "pollResponse": {
-      /* response details */
-    },
-    "messagesReceived": 2
-  },
-  "signature": {
-    "signature": "base64-encoded-signature",
-    "publicKey": "-----BEGIN PUBLIC KEY-----...",
-    "algorithm": "RSA-SHA256",
-    "timestamp": 1703123456789,
-    "keyId": "a1b2c3d4e5f6g7h8"
-  },
-  "version": "1.0.0"
-}
-```
-
-## 📊 Database Schema
-
-The SQLite database stores:
-
-- **polling_requests**: All API requests with timestamps and parameters
-- **polling_responses**: All API responses with certificate verification status
-- **polling_sessions**: Session metadata and statistics
-- **signed_proofs**: Digitally signed proofs with signature metadata
-
-## 🔍 Certificate Pinning
-
-The POC verifies the Telegram API certificate fingerprint on every request:
-
-```typescript
-// Hardcoded fingerprint (update when Telegram changes certificates)
-const TELEGRAM_CERT_FINGERPRINT =
-  "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD";
-```
-
-To update the fingerprint when Telegram rotates certificates:
-
-```bash
-npm run test-cert
-```
-
-## 📝 Logging
-
-Comprehensive logging includes:
-
-- Request/response timestamps
-- SHA-256 hashes of all data
-- Certificate verification status
-- Digital signature information
-- Error details and security alerts
-
-## 🛡️ Security Considerations
-
-- **Bot Token**: Stored as SHA-256 hash in database
-- **Certificate Pinning**: Prevents MITM attacks
-- **Digital Signatures**: Ensures data integrity and authenticity
-- **Unique Request IDs**: Prevents replay attacks
-- **Offset Management**: Prevents duplicate message processing
-
-## 🔧 Configuration
-
-Key configuration options in `src/index.ts`:
-
-```typescript
-const config: PollingConfig = {
-  botToken: process.env.TELEGRAM_BOT_TOKEN!,
-  intervalMs: 5000, // Poll every 5 seconds
-  timeout: 30, // Long polling timeout
-  limit: 100, // Max messages per poll
-};
-```
-
-## 📁 Project Structure
-
-```
-tg-veri/
-├── src/
-│   ├── services/
-│   │   ├── certificate-service.ts    # Certificate operations
-│   │   ├── telegram-api-service.ts   # API communication
-│   │   ├── proof-service.ts          # Proof generation
-│   │   ├── database-service.ts       # Database operations
-│   │   ├── signature-service.ts      # Digital signatures
-│   │   └── polling-service.ts        # Orchestration
-│   ├── types.ts                      # TypeScript interfaces
-│   ├── database.ts                   # Database schema
-│   ├── index.ts                      # Main entry point
-│   ├── test-cert.ts                  # Certificate testing
-│   └── test-signature.ts             # Signature testing
-├── package.json
-├── tsconfig.json
-├── .env.example
-└── README.md
-```
-
-## 🧪 Testing
-
-```bash
-# Test certificate functionality
-npm run test-cert
-
-# Test digital signature functionality
-npm run test-signature
-
-# Run in development mode
 npm run dev
 ```
+
+## 📋 Environment Variables
+
+| Variable             | Description             | Required |
+| -------------------- | ----------------------- | -------- |
+| `TELEGRAM_BOT_TOKEN` | Your Telegram bot token | Yes      |
+
+## 🔒 Security Considerations
+
+- **Bot Token**: Never commit your bot token to version control
+- **Certificate Pinning**: Protects against MITM attacks
+- **Digital Signatures**: Ensures data integrity and non-repudiation
+- **Audit-Only Storage**: Reduces data breach impact
+- **Pipeline Architecture**: Separates concerns and improves security
 
 ## 📄 License
 
@@ -240,6 +243,6 @@ MIT License - see LICENSE file for details.
 4. Add tests if applicable
 5. Submit a pull request
 
-## ⚠️ Disclaimer
+## 📞 Support
 
-This is a proof-of-concept for educational and research purposes. Use in production at your own risk.
+For questions or issues, please open an issue on GitHub.

@@ -1,7 +1,7 @@
 import fetch from 'node-fetch';
 import * as https from 'https';
 import { CertificateService } from './certificate-service';
-import { PollingConfig, PollRequest, PollResponse } from '../types';
+import { PollingConfig, PollResponse } from '../types';
 
 export class TelegramApiService {
   private readonly TELEGRAM_API_BASE = 'https://api.telegram.org/bot';

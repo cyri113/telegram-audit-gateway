@@ -33,15 +33,6 @@ export interface PollingCycleProof {
   messagesReceived: number;
 }
 
-export interface PollingSession {
-  sessionId: string;
-  startTimestamp: number;
-  endTimestamp?: number;
-  totalPolls: number;
-  totalMessagesReceived: number;
-  botTokenHash: string;
-}
-
 export interface CertificateInfo {
   fingerprint: string;
   subject: string;

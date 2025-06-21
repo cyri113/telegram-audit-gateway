@@ -1,7 +1,7 @@
 {
   "name": "tg-veri",
   "version": "1.0.0",
-  "description": "Telegram message polling POC with TLS certificate pinning and digital signatures",
+  "description": "Telegram message polling POC with TLS certificate pinning, digital signatures, and audit-only pipeline architecture",
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc",
@@ -9,28 +9,31 @@
     "dev": "ts-node src/index.ts",
     "test-cert": "npm run build && node dist/test-cert.js",
     "test-signature": "npm run build && node dist/test-signature.js",
-    "export": "npm run build && node dist/index.js export",
-    "export-signed": "npm run build && node dist/index.js export-signed",
-    "history": "npm run build && node dist/index.js history"
+    "demo-pipeline": "npm run build && node dist/demo-pipeline.js",
+    "export-audit": "npm run build && node dist/index.js export-audit",
+    "audit": "npm run build && node dist/index.js audit",
+    "cleanup": "node cleanup.js"
   },
   "keywords": [
     "telegram",
     "polling",
     "certificate-pinning",
-    "tls",
-    "security",
-    "proof",
-    "digital-signature",
-    "verification"
+    "digital-signatures",
+    "pipeline",
+    "audit",
+    "privacy",
+    "security"
   ],
-  "author": "",
+  "author": "Your Name",
   "license": "MIT",
   "dependencies": {
     "dotenv": "^16.3.1",
-    "sqlite3": "^5.1.6"
+    "sqlite3": "^5.1.6",
+    "node-fetch": "^3.3.2"
   },
   "devDependencies": {
-    "@types/node": "^20.8.0",
+    "@types/node": "^20.8.10",
+    "@types/sqlite3": "^3.1.9",
     "ts-node": "^10.9.1",
     "typescript": "^5.2.2"
   }

@@ -1,9 +1,10 @@
-import { PollingConfig, PollingCycleProof } from '../types';
+import { PollingConfig } from '../types';
 import { CertificateService } from './certificate-service';
 import { TelegramApiService } from './telegram-api-service';
 import { ProofService } from './proof-service';
-import { DatabaseService } from './database-service';
 import { SignatureService, SignedProof } from './signature-service';
+import { DataPipelineService } from './data-pipeline-service';
+import { MinimalAuditService } from './minimal-audit-service';
 
 export class PollingService {
   private isPolling: boolean = false;
@@ -11,22 +12,25 @@ export class PollingService {
   private certificateService: CertificateService;
   private telegramApiService: TelegramApiService;
   private proofService: ProofService;
-  private databaseService: DatabaseService;
   private signatureService: SignatureService;
+  private pipelineService: DataPipelineService;
+  private auditService: MinimalAuditService;
 
   constructor(
     certificateService: CertificateService,
     telegramApiService: TelegramApiService,
     proofService: ProofService,
-    databaseService: DatabaseService,
-    signatureService: SignatureService
+    signatureService: SignatureService,
+    pipelineService: DataPipelineService,
+    auditService: MinimalAuditService
   ) {
     this.certificateService = certificateService;
     this.telegramApiService = telegramApiService;
     this.proofService = proofService;
-    this.databaseService = databaseService;
     this.signatureService = signatureService;
-    console.log('🔄 Polling service initialized');
+    this.pipelineService = pipelineService;
+    this.auditService = auditService;
+    console.log('🔄 Polling service initialized with audit-only architecture');
   }
 
   /**
@@ -37,32 +41,38 @@ export class PollingService {
     this.sessionId = this.proofService.generateRequestId();
 
     const botTokenHash = this.hashBotToken(config.botToken);
-    this.databaseService.startPollingSession(this.sessionId, botTokenHash);
+    this.auditService.startAuditSession(this.sessionId, botTokenHash);
 
     console.log(`📋 Polling session started: ${this.sessionId}`);
     console.log(`📡 Polling every ${config.intervalMs}ms`);
     console.log(`⏱️  Long polling timeout: ${config.timeout}s`);
     console.log(`📨 Max messages per poll: ${config.limit}`);
     console.log(`🔏 Digital signatures: Enabled`);
+    console.log(`🔄 Pipeline architecture: Enabled`);
+    console.log(`📊 Audit-only storage: Enabled`);
 
     while (this.isPolling) {
       try {
-        const proof = await this.performSinglePoll(config);
+        const result = await this.performSinglePoll(config);
 
-        if (proof.messagesReceived > 0) {
-          console.log(`📨 [${proof.requestId}] Received ${proof.messagesReceived} messages`);
-          console.log(`🔒 Certificate verified: ${proof.pollResponse.certVerified ? '✅' : '❌'}`);
-          console.log(`🔗 Next offset: ${proof.pollResponse.nextOffset}`);
+        if (result.messagesReceived > 0) {
+          console.log(`📨 [${result.requestId}] Received ${result.messagesReceived} messages`);
+          console.log(`🔒 Certificate verified: ${result.certificateVerified ? '✅' : '❌'}`);
+          console.log(`🔄 Pipeline processing: ${result.pipelineSuccess ? '✅' : '❌'}`);
+          console.log(`📊 Audit stored: ${result.auditStored ? '✅' : '❌'}`);
 
-          // Sign the proof when messages are received
-          const signedProof = this.signatureService.signProof(proof);
-          this.databaseService.storeSignedProof(signedProof);
-          console.log(`🔏 Proof digitally signed with key ID: ${signedProof.signature.keyId}`);
+          if (result.downstreamResults.length > 0) {
+            console.log(`📡 Downstream services: ${result.downstreamResults.length} successful`);
+          }
+
+          if (result.errors.length > 0) {
+            console.log(`⚠️  Pipeline errors: ${result.errors.length}`);
+          }
         } else {
-          console.log(`⏱️  [${proof.requestId}] No new messages (offset: ${proof.pollRequest.offset})`);
-          console.log(`🔒 Certificate verified: ${proof.pollResponse.certVerified ? '✅' : '❌'}`);
+          console.log(`⏱️  [${result.requestId}] No new messages (offset: ${result.offset})`);
+          console.log(`🔒 Certificate verified: ${result.certificateVerified ? '✅' : '❌'}`);
           console.log(`💾 Database storage: Skipped (no messages)`);
-          console.log(`🔏 Digital signature: Skipped (no messages)`);
+          console.log(`🔄 Pipeline processing: Skipped (no messages)`);
         }
 
       } catch (error) {
@@ -80,7 +90,7 @@ export class PollingService {
       await new Promise(resolve => setTimeout(resolve, config.intervalMs));
     }
 
-    this.databaseService.endPollingSession(this.sessionId);
+    this.auditService.endAuditSession(this.sessionId);
     console.log('🛑 Polling session ended');
   }
 
@@ -93,62 +103,78 @@ export class PollingService {
   }
 
   /**
-   * Perform a single polling cycle
+   * Perform a single polling cycle with pipeline processing
    */
-  private async performSinglePoll(config: PollingConfig): Promise<PollingCycleProof> {
+  private async performSinglePoll(config: PollingConfig): Promise<{
+    requestId: string;
+    offset: number;
+    messagesReceived: number;
+    certificateVerified: boolean;
+    pipelineSuccess: boolean;
+    auditStored: boolean;
+    downstreamResults: any[];
+    errors: string[];
+  }> {
     const requestId = this.proofService.generateRequestId();
     const timestamp = Date.now();
     const currentOffset = this.proofService.getCurrentOffset() + 1;
     const sanitizedEndpoint = this.telegramApiService.getSanitizedEndpoint();
-
-    // Create poll request
-    const pollRequest = this.proofService.createPollRequest(
-      requestId,
-      timestamp,
-      sanitizedEndpoint,
-      currentOffset,
-      config.limit,
-      config.timeout
-    );
-
-    // Store request in database
-    this.databaseService.storePollRequest(pollRequest);
 
     console.log(`📤 [${requestId}] Polling with offset: ${currentOffset}`);
 
     // Make API call
     const apiResponse = await this.telegramApiService.pollUpdates(config, currentOffset);
 
-    // Complete the response with calculated values
-    const responseHash = this.proofService.generateResponseHash(apiResponse.updates);
-    const nextOffset = this.proofService.calculateNextOffset(apiResponse.updates);
-
-    const pollResponse = {
-      ...apiResponse,
-      requestId,
-      responseHash,
-      nextOffset
-    };
-
     // Update internal offset
     this.proofService.updateOffset(apiResponse.updates);
 
-    // Only store response in database if there are messages
+    // Process through pipeline if there are messages
+    let pipelineSuccess = false;
+    let auditStored = false;
+    let downstreamResults: any[] = [];
+    let errors: string[] = [];
+
     if (apiResponse.updateCount > 0) {
-      this.databaseService.storePollResponse(pollResponse);
-      console.log(`💾 Stored response with ${apiResponse.updateCount} messages in database`);
-    } else {
-      console.log(`⏭️  Skipping database storage for empty response`);
+      try {
+        // Process data through pipeline
+        const pipelineResult = await this.pipelineService.processData(
+          apiResponse.updates,
+          apiResponse.certVerified,
+          requestId
+        );
+
+        pipelineSuccess = true;
+        downstreamResults = pipelineResult.downstreamResults;
+        errors = pipelineResult.errors;
+
+        // Store audit record
+        await this.auditService.storeAuditRecord(
+          pipelineResult.securityProof,
+          downstreamResults,
+          errors
+        );
+
+        auditStored = true;
+
+        console.log(`🔄 Pipeline processed ${apiResponse.updateCount} messages`);
+        console.log(`📡 Sent to ${downstreamResults.length} downstream services`);
+
+      } catch (pipelineError) {
+        console.error('❌ Pipeline processing failed:', pipelineError);
+        errors.push(`Pipeline error: ${pipelineError}`);
+      }
     }
 
-    // Create and validate proof
-    const proof = this.proofService.createPollingCycleProof(pollRequest, pollResponse);
-
-    if (!this.proofService.validateProof(proof)) {
-      throw new Error('Proof validation failed');
-    }
-
-    return proof;
+    return {
+      requestId,
+      offset: currentOffset,
+      messagesReceived: apiResponse.updateCount,
+      certificateVerified: apiResponse.certVerified,
+      pipelineSuccess,
+      auditStored,
+      downstreamResults,
+      errors
+    };
   }
 
   /**
@@ -181,7 +207,15 @@ export class PollingService {
       throw new Error('No active session');
     }
 
-    return await this.databaseService.getSessionStats(this.sessionId);
+    const auditStats = await this.auditService.getAuditStats();
+    const pipelineStats = this.pipelineService.getPipelineStats();
+    const sessionStats = await this.auditService.getSessionStats(this.sessionId);
+
+    return {
+      session: sessionStats,
+      audit: auditStats,
+      pipeline: pipelineStats
+    };
   }
 
   /**
@@ -196,5 +230,33 @@ export class PollingService {
    */
   verifySignedProof(signedProof: SignedProof): boolean {
     return this.signatureService.verifySignedProof(signedProof);
+  }
+
+  /**
+   * Get recent audit records
+   */
+  async getRecentAuditRecords(limit: number = 10): Promise<any[]> {
+    return await this.auditService.getRecentAuditRecords(limit);
+  }
+
+  /**
+   * Export audit record
+   */
+  async exportAuditRecord(requestId: string): Promise<string> {
+    return await this.auditService.exportAuditRecord(requestId);
+  }
+
+  /**
+   * Add downstream endpoint
+   */
+  addDownstreamEndpoint(endpoint: string): void {
+    this.pipelineService.addDownstreamEndpoint(endpoint);
+  }
+
+  /**
+   * Remove downstream endpoint
+   */
+  removeDownstreamEndpoint(endpoint: string): void {
+    this.pipelineService.removeDownstreamEndpoint(endpoint);
   }
 } 

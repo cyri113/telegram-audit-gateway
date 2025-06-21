@@ -213,7 +213,7 @@ If you see certificate errors, run:
 npm run test-cert
 ```
 
-Then update the fingerprint in `src/telegram-poller.ts` if needed.
+Then update the fingerprint in `src/services/certificate-service.ts` if needed.
 
 ### Bot Token Issues
 
@@ -223,8 +223,8 @@ Then update the fingerprint in `src/telegram-poller.ts` if needed.
 
 ### Database Issues
 
-- Database auto-creates on first run
-- Delete `proof_database.sqlite` to reset
+- Audit database auto-creates on first run
+- Delete `audit_database.sqlite` to reset
 - Check file permissions in project directory
 
 ## 🚀 Ready to Use!
@@ -233,8 +233,9 @@ The POC is now ready for testing with a real Telegram bot token. It provides:
 
 - **Cryptographic proof** of message authenticity
 - **Certificate pinning** for security
-- **Comprehensive logging** for audit trails
-- **Exportable proofs** for verification
-- **Session tracking** for monitoring
+- **Audit-only storage** for privacy
+- **Digital signatures** for verification
+- **Pipeline architecture** for downstream processing
+- **Exportable audit records** for compliance
 
 Perfect for applications requiring verifiable message polling from Telegram!
